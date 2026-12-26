@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adjudicateTestStatus, asProjectId, asSessionId, parseSubmissionFacts, parseTestResult } from "@workweave/core";
+import {
+  adjudicateTestStatus,
+  asProjectId,
+  asSessionId,
+  extractReportInsights,
+  parseSubmissionFacts,
+  parseTestResult
+} from "@workweave/core";
 
 const sessionId = asSessionId("s1");
 const projectId = asProjectId("project-a");
@@ -39,6 +46,55 @@ test("pytest 全部通过裁决为 passed", () => {
   });
   assert.equal(fact.status, "passed");
   assert.equal(fact.type, "pytest");
+});
+
+test("Cargo 成功摘要中的零失败不会生成修复待办", () => {
+  const fact = parseTestResult({
+    sessionId,
+    projectId,
+    command: "cargo test --lib",
+    output: "test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out",
+    exitCode: 0
+  });
+  const report = extractReportInsights({
+    sessions: [], classifications: [], tests: [fact], submissions: [], research: []
+  });
+  assert.equal(report.nextSteps.some((step) => step.includes("修复失败测试")), false);
+  assert.equal(fact.status, "passed");
+  assert.equal(fact.type, "cargo-test");
+});
+
+test("Cargo 和 Go 测试命令按完整单词识别", () => {
+  const parse = (command: string) => parseTestResult({ sessionId, projectId, command, output: "1 passed" });
+  assert.equal(parse("cargo  test").type, "cargo-test");
+  assert.equal(parse("go test ./...").type, "go-test");
+  assert.equal(parse("echo cargo tester").status, "not-run");
+});
+
+test("零计数不提供通过或失败证据，保留真实失败行", () => {
+  const parse = (output: string) => parseTestResult({ sessionId, projectId, command: "pytest", output });
+  assert.equal(parse("17 passed, 0 failed").status, "passed");
+  assert.equal(parse("17 passed, 0 failed, 0 skipped").status, "passed");
+  assert.equal(parse("17 passed, 0 failed, 1 skipped").status, "blocked");
+  assert.equal(parse("17 passed, 0 failed, exit code 0\nskipped after setup").status, "blocked");
+  assert.equal(parse("0 passed").status, "not-run");
+  assert.equal(parse("0 passed, 0 failed").status, "not-run");
+  const failed = parse("17 passed, 0 failed\n1 failed, 2 passed");
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.failureReason, "1 failed, 2 passed");
+});
+
+test("Cargo 空测试集不算通过，也不掩盖其他测试集的结果", () => {
+  const empty = "test result: ok. 0 passed; 0 failed; 0 ignored";
+  const parse = (output: string) => parseTestResult({ sessionId, projectId, command: "cargo test", output });
+  assert.equal(parse(empty).status, "not-run");
+  assert.equal(parse("test result: ok. 2 passed; 0 failed\n" + empty).status, "passed");
+});
+
+test("零失败不能覆盖非零退出码或截断标记", () => {
+  const input = { sessionId, projectId, command: "pytest", output: "17 passed, 0 failed" };
+  assert.equal(parseTestResult({ ...input, exitCode: 1 }).failureReason, "exit code 1");
+  assert.match(parseTestResult({ ...input, truncated: true }).failureReason ?? "", /truncated/);
 });
 
 test("无测试命令时裁决为 not-run", () => {
