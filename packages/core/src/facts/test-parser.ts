@@ -11,18 +11,19 @@ export interface TestParseInput {
   readonly evidenceIds?: readonly string[];
 }
 
-const TEST_COMMAND = /(jest|vitest|pytest|npm\s+(run\s+)?test|yarn\s+test|pnpm\s+test|go\s+test|cargo\s+test|mvn\s+test|gradle\s+test|测试|用例)/i;
-const FAILURE = /(\b\d+\s+failed\b|\bFAIL\b|assertionerror|traceback|E\s+assert|tests? failed|✕|×|测试失败|\d+\s*项.{0,10}失败)/i;
-const PASS = /(\b\d+\s+passed\b|\bPASS\b|all tests? passed|✓|ok\b|测试通过|全部通过|\d+\s*项.{0,10}通过)/i;
-const BLOCKED = /(blocked|skipped|无法执行|权限不足|EACCES|EPERM|cannot run)/i;
+const TEST_COMMAND = /(jest|vitest|pytest|npm\s+(run\s+)?test|yarn\s+test|pnpm\s+test|\b(?:go|cargo)\s+test\b|mvn\s+test|gradle\s+test|测试|用例)/i;
+const FAILURE = /(\b0*[1-9]\d*[ \t]+failed\b|\bFAIL\b|assertionerror|traceback|E\s+assert|tests? failed|✕|×|测试失败|\d+\s*项.{0,10}失败)/i;
+// Cargo also prints "ok. 0 passed" for an empty test suite.
+const PASS = /(\b0*[1-9]\d*[ \t]+passed\b|\bPASS\b|all tests? passed|✓|\bok\b(?!\.[ \t]+0+[ \t]+passed\b)|测试通过|全部通过|\d+\s*项.{0,10}通过)/i;
+const BLOCKED = /(blocked|(?<!\b0+[ \t]+)skipped|无法执行|权限不足|EACCES|EPERM|cannot run)/i;
 
 function inferType(command: string, output: string): string {
   const text = `${command}\n${output}`;
   if (/pytest/i.test(text)) return "pytest";
   if (/vitest/i.test(text)) return "vitest";
   if (/jest/i.test(text)) return "jest";
-  if (/go test/i.test(text)) return "go-test";
-  if (/cargo test/i.test(text)) return "cargo-test";
+  if (/\bgo\s+test\b/i.test(text)) return "go-test";
+  if (/\bcargo\s+test\b/i.test(text)) return "cargo-test";
   return "generic";
 }
 
